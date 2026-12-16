@@ -15,6 +15,7 @@
 Đầu ra  : data/clean/jobs_clean_<YYYY-MM-DD>.csv + .xlsx (sheet "bao_cao_7_buoc" = số tin vào/ra từng bước)
           -> mỗi ngày chạy ra 1 bộ file riêng mang ngày hôm đó, file ngày cũ giữ nguyên
 """
+import csv
 import importlib
 import re
 import sys
@@ -46,8 +47,8 @@ def bo_dau(text) -> str:
 COT_CHINH = ["title", "company", "salary_text", "location_text"]   # thiếu 1 trong 4 cột này thì dừng
 TEN_KHAC = {   # cột chuẩn -> các tên khác hay gặp (so sau khi bỏ dấu, viết thường, bỏ khoảng trắng, _ và -)
     "source": "nguon, trang, website",
-    "job_id": "id, ma, ma tin, ma viec, ma cong viec",
-    "title": "tieu de, ten viec, ten cong viec, cong viec, vi tri, chuc danh, job title, job",
+    "job_id": "id, job, ma, ma tin, ma viec, ma cong viec",
+    "title": "tieu de, ten viec, ten cong viec, cong viec, vi tri, chuc danh, job title",
     "company": "cong ty, ten cong ty, doanh nghiep, nha tuyen dung, employer",
     "salary_text": "salary, luong, muc luong, thu nhap",
     "location_text": "location, dia diem, noi lam viec, dia chi, tinh, tinh thanh, khu vuc",
@@ -64,11 +65,35 @@ TEN_KHAC = {   # cột chuẩn -> các tên khác hay gặp (so sau khi bỏ d�
 }
 _gon = lambda ten: bo_dau(ten).replace(" ", "")          # 'Mã tin' -> 'matin', 'job_id' -> 'jobid'
 TEN_CHUAN = {_gon(c): c for c in COT_THO} | {_gon(t): c for c, ds in TEN_KHAC.items() for t in ds.split(",")}
+# Cụm từ quen, dài trước: 'loai cong viec' (loại hình) phải thắng 'cong viec' (tên việc)
+TU_KHOA = sorted([(bo_dau(t), c) for c, ds in TEN_KHAC.items() for t in ds.split(",")]
+                 + [(bo_dau(c), c) for c in COT_THO], key=lambda x: -len(x[0]))
+
+
+def doan_cot(ten: str, con_thieu: list[str]) -> str | None:
+    """Tên cột lạ -> tên cột chuẩn (chỉ chọn trong các cột chuẩn còn thiếu), theo 3 cách:
+    1. Trùng tên quen:            'Lương', 'Mã tin', 'ID'           -> salary_text, job_id, job_id
+    2. Có chứa cụm từ quen:       'Lương (VND)', 'Tiêu đề tin'      -> salary_text, title
+    3. Là một phần của tên chuẩn: 'job' (của job_id), 'salary_te'   -> job_id, salary_text"""
+    g = _gon(ten)
+    if TEN_CHUAN.get(g) in con_thieu:
+        return TEN_CHUAN[g]
+    chu = f" {bo_dau(ten)} "
+    for tu, c in TU_KHOA:
+        if f" {tu} " in chu:
+            return c if c in con_thieu else None
+    khop = [c for c in con_thieu if len(g) >= 3 and (g in _gon(c) or _gon(c) in g)]
+    return khop[0] if len(khop) == 1 else None
+
+
+def cac_file_tho() -> list[Path]:
+    """Các file thô theo ngày; bỏ qua file khóa '~$...' Excel tạo ra khi đang mở file."""
+    return sorted(f for f in RAW_DIR.glob("*_????-??-??.csv") if not f.name.startswith("~$"))
 
 
 def doc_file_tho(f: Path) -> tuple[pd.DataFrame, list[str]]:
     """Đọc 1 file thô, đưa tên cột về tên chuẩn. Trả về (bảng, các dòng ghi chú).
-    - Cột bị đổi tên ('ID', 'Mã tin', 'Lương', 'Tên việc'...) -> nhận ra qua bảng TEN_KHAC.
+    - Cột bị đổi tên ('ID', 'Mã tin', 'Lương (VND)', 'Tiêu đề tin', 'job'...) -> nhận ra bằng doan_cot.
     - Thiếu cột phụ -> tạo cột rỗng, vẫn chạy (nguồn lấy từ tên file, mã tin tự tạo).
     - Thiếu cột chính (COT_CHINH) -> ValueError, báo rõ file nào thiếu gì.
     Ngày thu thập lấy từ TÊN FILE (careerviet_2026-12-14.csv): mở file bằng Excel rồi lưu lại, Excel có thể
@@ -80,10 +105,20 @@ def doc_file_tho(f: Path) -> tuple[pd.DataFrame, list[str]]:
         df = pd.read_csv(f, dtype=str, encoding="cp1258", sep=None, engine="python").fillna("")
         ghi_chu.append(f"{f.name}: CẢNH BÁO file không phải UTF-8 (Excel lưu kiểu 'CSV' thường), chữ có dấu có thể "
                        "đã bị mất -> mở lại bằng Excel, chọn Lưu dưới dạng 'CSV UTF-8'")
+    # Excel đặt dấu phân cách ';' (máy cài tiếng Việt) mở file CSV dấu ',' -> cả dòng nằm trong 1 ô; lưu lại thành
+    # "careerviet,35C8...,""Hà Nam, Hưng Yên"",..." -> tách lại dòng đó theo dấu phẩy
+    gop = df.iloc[:, 1:].eq("").all(axis=1) & df.iloc[:, 0].str.count(",").ge(len(df.columns) // 2)
+    if gop.any():
+        n = len(df.columns)
+        dong = [(next(csv.reader([t])) + [""] * n)[:n] for t in df.loc[gop, df.columns[0]]]
+        df.loc[gop] = pd.DataFrame(dong, columns=df.columns, index=df.index[gop])
+        ghi_chu.append(f"{f.name}: {int(gop.sum())} dòng bị Excel gộp cả dòng vào 1 ô -> đã tách lại")
+    con_thieu = [c for c in COT_THO if c not in df.columns]
     for c in df.columns:
-        chuan = TEN_CHUAN.get(_gon(c))
-        if chuan and c != chuan and chuan not in df.columns and chuan not in doi.values():
+        chuan = None if c in COT_THO else doan_cot(c, con_thieu)
+        if chuan:
             doi[c] = chuan
+            con_thieu.remove(chuan)
     if doi:
         df = df.rename(columns=doi)
         ghi_chu.append(f"{f.name}: nhận ra cột đổi tên " + ", ".join(f"'{a}' = {b}" for a, b in doi.items()))
@@ -289,7 +324,7 @@ def main() -> None:
     step("=" * 60 + f"\nBƯỚC 2: LÀM SẠCH DỮ LIỆU (7 bước) — ngày {today:%d/%m/%Y}\n" + "=" * 60)
 
     # 1. Gộp tất cả file theo ngày: careerviet_2026-10-13.csv, joboko_2026-10-13.csv, ...
-    files = sorted(RAW_DIR.glob("*_????-??-??.csv"))
+    files = cac_file_tho()
     if not files:
         sys.exit("Chưa có dữ liệu trong data/raw — hãy chạy 1_crawl.py trước.")
     # Kiểm cấu trúc khi đọc: cột đổi tên thì nhận ra, thiếu cột phụ vẫn chạy, thiếu cột chính thì dừng

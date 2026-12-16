@@ -74,16 +74,19 @@ Tổng hợp chi tiết toàn bộ dự án: [TONG_HOP_DU_AN.md](TONG_HOP_DU_AN.
 7. Gom ngành → `category`; encoding `category_code`, `location_code`; thêm `con_han` (còn hạn nộp)
 
 Đầu bước làm sạch có **kiểm cấu trúc** (hàm `doc_file_tho` trong `2_lam_sach.py`):
-- **Cột bị đổi tên** vẫn được nhận ra: `ID`, `Mã tin` → `job_id`; `Tên việc`, `Vị trí` → `title`; `Công ty` →
-  `company`; `Lương`, `Mức lương` → `salary_text`; `Địa điểm`, `Nơi làm việc` → `location_text`… (bảng `TEN_KHAC`;
-  không phân biệt hoa thường, có dấu hay không).
+- **Cột bị đổi tên** vẫn được nhận ra (hàm `doan_cot`, không phân biệt hoa thường, có dấu hay không):
+  trùng tên quen (`ID`, `Mã tin` → `job_id`; `Lương` → `salary_text`), có chứa cụm từ quen (`Lương (VND)`,
+  `Tiêu đề tin`, `Địa điểm làm việc`), hoặc là một phần tên chuẩn (`job` → `job_id`). Danh sách tên quen: `TEN_KHAC`.
 - **Thiếu cột phụ** (mã tin, ngành, kinh nghiệm, hạn nộp…) vẫn chạy: cột đó để trống, in ghi chú. Nguồn và ngày
   thu thập lấy từ tên file (`careerviet_2026-12-14.csv`).
 - **Thiếu 1 trong 4 cột chính** (tên việc, công ty, lương, địa điểm) thì dừng, báo rõ file nào thiếu cột nào.
-- File lưu bằng Excel: đọc được cả dấu `;`. Nên lưu kiểu **CSV UTF-8**; lưu kiểu "CSV" thường thì chữ có dấu bị mất,
-  chương trình in cảnh báo.
+- File lưu bằng Excel: đọc được cả dấu `;`. Máy để dấu phân cách `;` (cài tiếng Việt) mở file CSV thì cả dòng nằm
+  trong 1 ô, lưu lại bị bọc dấu `"` -> chương trình tự tách lại và in ghi chú. Nên lưu kiểu **CSV UTF-8**; lưu kiểu
+  "CSV" thường thì chữ có dấu bị mất, chương trình in cảnh báo.
 
-**Muốn sửa dữ liệu thì sửa file thô** `data/raw/*.csv` rồi chạy lại `python 2_lam_sach.py`. File
+**Muốn sửa dữ liệu thì sửa file thô** `data/raw/*.csv`. Nếu trang web đang mở, khoảng 5 giây sau khi lưu file web
+**tự làm sạch + phân tích lại** (khoảng nửa phút, không lấy tin mới) rồi hiện số mới. Không mở web thì chạy
+`python 2_lam_sach.py` (hoặc `python chay.py --chi-lam-sach`). File
 `data/clean/*.xlsx` chỉ để xem, code không đọc file này. Nếu file sạch `.csv` bị đổi tên cột bằng tay, phân tích và
 web báo lỗi tiếng Việt và nhắc chạy lại làm sạch.
 

@@ -5,6 +5,8 @@ Chạy: mở file này trong VS Code bấm ▶ Run, hoặc  python web/app.py  /
 
 Đọc file sạch mới nhất data/clean/jobs_clean_<ngày>.csv; phân tích dùng chung hàm trong 4_phan_tich.py.
 Nút "Lấy dữ liệu hôm nay" chạy chay.py (thu thập → làm sạch → phân tích) ở nền, thay cho gõ lệnh trong terminal.
+Tự cập nhật: cứ 5 giây web xem file thô data/raw/*.csv; có file vừa sửa (sau lần làm sạch gần nhất) thì tự chạy
+"chay.py --chi-lam-sach" rồi hiện số liệu mới, không cần gõ lệnh.
 Giao diện (màu, khung) nằm riêng ở web/style.css.
 """
 import html
@@ -12,6 +14,7 @@ import importlib
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -61,7 +64,7 @@ def tai(path: str, sua_luc: float) -> pd.DataFrame:
 @st.cache_data
 def bang_tin_tho(sua_luc: tuple) -> pd.DataFrame:       # sua_luc: thêm / ghi lại file thô thì tính lại
     phan = []
-    for f in sorted(lam_sach.RAW_DIR.glob("*_????-??-??.csv")):
+    for f in lam_sach.cac_file_tho():
         try:                                                        # đọc được cả file đã đổi tên cột
             phan.append(lam_sach.doc_file_tho(f)[0][["source", "crawl_date"]])
         except ValueError:                                          # thiếu cột chính: không đếm file này
@@ -185,13 +188,29 @@ def luong_the(r) -> str:
 
 
 # ============================================================================================ cập nhật dữ liệu
-def bat_dau_cap_nhat() -> None:
+def bat_dau_cap_nhat(tu_dong: bool = False) -> None:
+    """tu_dong=True: file thô vừa bị sửa -> chỉ làm sạch + phân tích lại (không lấy tin mới)."""
     LOG.parent.mkdir(exist_ok=True)   # máy mới tải code về chưa có thư mục data
     with open(LOG, "wb") as f:
-        p = subprocess.Popen([sys.executable, "-u", "chay.py"], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
+        p = subprocess.Popen([sys.executable, "-u", "chay.py"] + (["--chi-lam-sach"] if tu_dong else []),
+                             cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
                              env={**os.environ, "PYTHONIOENCODING": "utf-8"},
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    tien_trinh().update(p=p, bat_dau=datetime.now())
+    tien_trinh().update(p=p, bat_dau=datetime.now(), tu_dong=tu_dong, da_thu=lan_sua_tho() if tu_dong else None,
+                        xong_luc=None)
+
+
+def lan_sua_tho() -> float:
+    """Thời điểm file thô được sửa gần nhất."""
+    return max((f.stat().st_mtime for f in lam_sach.cac_file_tho()), default=0.0)
+
+
+def can_lam_lai() -> bool:
+    """File thô được sửa SAU lần làm sạch gần nhất -> cần làm sạch lại.
+    Đợi file yên 3 giây (Excel lưu xong); mỗi lần sửa chỉ chạy 1 lần, kể cả khi lần đó lỗi."""
+    sua = lan_sua_tho()
+    sach = max((f.stat().st_mtime for f in pt.CLEAN_DIR.glob("jobs_clean_*.csv")), default=0.0)
+    return sua > sach and time.time() - sua > 3 and tien_trinh().get("da_thu") != sua
 
 
 def cuoi_log(n: int = 8) -> str:
@@ -203,24 +222,38 @@ def khung_cap_nhat(ngay_moi: str) -> None:
     tt = tien_trinh()
     p = tt["p"]
     if p is not None and p.poll() is None:
-        phut = (datetime.now() - tt["bat_dau"]).seconds // 60
-        st.info(f"Đang lấy dữ liệu, đã chạy {phut} phút (thường 15–45 phút).")
+        if tt.get("tu_dong"):
+            giay = (datetime.now() - tt["bat_dau"]).seconds
+            st.info(f"Phát hiện file dữ liệu thô vừa được sửa: đang làm sạch và phân tích lại ({giay} giây, "
+                    "thường khoảng nửa phút).")
+        else:
+            phut = (datetime.now() - tt["bat_dau"]).seconds // 60
+            st.info(f"Đang lấy dữ liệu, đã chạy {phut} phút (thường 15–45 phút).")
         st.code(cuoi_log(2), language=None)
         return
     if p is not None:
+        if p.returncode == 0 and tt.get("tu_dong"):     # tự cập nhật xong: hiện ngay số liệu mới
+            tt.update(p=None, xong_luc=datetime.now())
+            st.rerun()
         if p.returncode == 0:
             st.success("Đã cập nhật xong.")
         else:
             st.error(f"Cập nhật bị lỗi (mã {p.returncode}). Xem dòng cuối nhật ký bên dưới.")
         st.code(cuoi_log(), language=None)
-        if st.button("Hiển thị dữ liệu mới", width="stretch"):
+        if st.button("Đã hiểu" if tt.get("tu_dong") else "Hiển thị dữ liệu mới", width="stretch"):
             tt["p"] = None
             st.rerun()
         return
+    if can_lam_lai():
+        bat_dau_cap_nhat(tu_dong=True)
+        st.rerun(scope="fragment")
+    if tt.get("xong_luc"):
+        st.success(f"Đã tự cập nhật theo dữ liệu vừa sửa lúc {tt['xong_luc']:%H:%M}.")
     if st.button("Lấy dữ liệu hôm nay", type="primary", width="stretch"):
         bat_dau_cap_nhat()
         st.rerun(scope="fragment")
-    st.caption(f"Dữ liệu đến {ngay_moi}. Cần mạng và đóng các file Excel trong thư mục data.")
+    st.caption(f"Dữ liệu đến {ngay_moi}. Cần mạng và đóng các file Excel trong thư mục data. "
+               "Sửa file trong data/raw thì web tự cập nhật.")
 
 
 def xoa_bo_loc() -> None:
