@@ -13,6 +13,8 @@ Tự động: **crawl** tin mới từ CareerViet + JobOKO → **làm sạch 7 b
 Chạy lại mỗi ngày để tăng mẫu (chỉ tải tin mới, không trùng). Crawl mất khoảng 15–45 phút (tùy số tin mới) vì cố ý nghỉ 1,5 giây
 giữa các lượt truy cập; `Ctrl+C` giữa chừng vẫn giữ dữ liệu đã tải.
 
+Cột `con_han` (còn hạn nộp) được tính lại theo ngày hôm nay mỗi lần phân tích / mở web.
+
 Thư mục `data/` không đưa lên GitHub. Máy mới tải code về chạy lệnh trên một lần để tạo dữ liệu.
 
 ## Trang web
@@ -42,7 +44,7 @@ Chạy riêng từng bước: `python 1_crawl.py` · `python 2_lam_sach.py` · `
 ## Các file
 | File | Việc |
 |---|---|
-| `1_crawl.py` | Crawl CareerViet (careerviet.vn) + JobOKO (vn.joboko.com). Kiểm tra robots.txt, nghỉ 1,5s giữa các lượt |
+| `1_crawl.py` | Crawl CareerViet (careerviet.vn) + JobOKO (vn.joboko.com). Kiểm tra robots.txt (không đọc được robots.txt thì không tải), nghỉ 1,5s giữa các lượt |
 | `2_lam_sach.py` | 7 bước làm sạch (bên dưới) |
 | `3_kiem_chung.py` | Kiểm chứng 15 tin ngẫu nhiên với link gốc |
 | `4_phan_tich.py` | Phân tích theo đề cương: Chương 2 (dữ liệu thiếu, mã hóa, chia train/test), Chương 3 (8 loại biểu đồ), Chương 4 (thống kê mô tả, kiểm định), Chương 5 (Regression, Logistic, Decision Tree, k-NN, K-Means, PCA) |
@@ -63,14 +65,27 @@ Tổng hợp chi tiết toàn bộ dự án: [TONG_HOP_DU_AN.md](TONG_HOP_DU_AN.
 1. Gộp dữ liệu 2 nguồn
 2. Khử trùng lặp theo (tên việc + công ty) đã bỏ dấu
 3. Chuẩn hóa lương → `salary_min`, `salary_max` (triệu VND); rỗng/0 → `salary_label = "Thỏa thuận"`, không xóa;
-   lương tháng ngoài 0,5–100 triệu → gắn cờ `salary_outlier`. Ngoại tệ: xem mục **Tỷ giá** bên dưới.
+   lương tháng ngoài 0,5–100 triệu, lương giờ ngoài 10.000đ–1 triệu → gắn cờ `salary_outlier`. Ngoại tệ: xem mục **Tỷ giá** bên dưới.
 4. Chuẩn hóa địa điểm → `location` (tỉnh/thành)
-5. Lọc `country = Việt Nam`
-6. Lọc `contract_type` ghi RÕ internship / part-time (loại tin chỉ suy từ từ khóa tìm kiếm)
+5. Lọc `country = Việt Nam` (tin không nhận ra tỉnh mà ghi nước ngoài như Nhật Bản, Singapore… bị loại)
+6. Lọc `contract_type` ghi RÕ internship / part-time (loại tin chỉ suy từ từ khóa tìm kiếm). Loại thêm vị trí
+   cấp cao (trưởng phòng, giám đốc, manager, bác sĩ, kỹ sư, management trainee…) và tin đòi từ 3 năm kinh nghiệm,
+   trừ khi tiêu đề ghi rõ thực tập
 7. Gom ngành → `category`; encoding `category_code`, `location_code`; thêm `con_han` (còn hạn nộp)
 
-Đầu bước làm sạch có **kiểm cấu trúc**: file thô nào thiếu cột (so với `COLUMNS` trong `1_crawl.py`) thì dừng
-và báo rõ tên file, tên cột, không chạy tiếp ra dữ liệu rỗng. Dữ liệu thô không bao giờ bị sửa nên luôn làm sạch lại được.
+Đầu bước làm sạch có **kiểm cấu trúc** (hàm `doc_file_tho` trong `2_lam_sach.py`):
+- **Cột bị đổi tên** vẫn được nhận ra: `ID`, `Mã tin` → `job_id`; `Tên việc`, `Vị trí` → `title`; `Công ty` →
+  `company`; `Lương`, `Mức lương` → `salary_text`; `Địa điểm`, `Nơi làm việc` → `location_text`… (bảng `TEN_KHAC`;
+  không phân biệt hoa thường, có dấu hay không).
+- **Thiếu cột phụ** (mã tin, ngành, kinh nghiệm, hạn nộp…) vẫn chạy: cột đó để trống, in ghi chú. Nguồn và ngày
+  thu thập lấy từ tên file (`careerviet_2026-12-14.csv`).
+- **Thiếu 1 trong 4 cột chính** (tên việc, công ty, lương, địa điểm) thì dừng, báo rõ file nào thiếu cột nào.
+- File lưu bằng Excel: đọc được cả dấu `;`. Nên lưu kiểu **CSV UTF-8**; lưu kiểu "CSV" thường thì chữ có dấu bị mất,
+  chương trình in cảnh báo.
+
+**Muốn sửa dữ liệu thì sửa file thô** `data/raw/*.csv` rồi chạy lại `python 2_lam_sach.py`. File
+`data/clean/*.xlsx` chỉ để xem, code không đọc file này. Nếu file sạch `.csv` bị đổi tên cột bằng tay, phân tích và
+web báo lỗi tiếng Việt và nhắc chạy lại làm sạch.
 
 ## Tỷ giá (`ty_gia.py`, `data/ty_gia.csv`)
 - **Tỷ giá nào:** tỷ giá **chuyển khoản** của Vietcombank.

@@ -1,6 +1,6 @@
 """BƯỚC 2 — Làm sạch dữ liệu: 7 bước (slide 7 + Giai đoạn 1 slide 8).
 
-    1. Gộp dữ liệu 2 nguồn
+    1. Gộp dữ liệu 2 nguồn (nhận ra cột bị đổi tên; thiếu cột phụ vẫn chạy, thiếu 4 cột chính thì dừng)
     2. Khử trùng lặp theo (tên việc + công ty) đã bỏ dấu
     3. Chuẩn hóa lương: salary_min / salary_max (VND); rỗng hoặc 0 -> gắn nhãn "Thỏa thuận", KHÔNG xóa.
        Ngoại tệ đổi theo tỷ giá Vietcombank của NGÀY THU THẬP tin đó (data/ty_gia.csv, xem ty_gia.py);
@@ -8,7 +8,7 @@
     4. Chuẩn hóa địa điểm: giá trị thô -> tỉnh/thành
     5. Lọc country = Việt Nam
     6. Phân loại contract_type, chỉ giữ tin ghi RÕ internship / part-time
-       (loại tin chỉ suy ra từ từ khóa tìm kiếm)
+       (loại tin chỉ suy ra từ từ khóa tìm kiếm, vị trí cấp cao, tin đòi từ 3 năm kinh nghiệm)
     7. Gom ngành (category) + Encoding category, location cho thống kê / ML
 
 Đầu vào : data/raw/<nguồn>_<YYYY-MM-DD>.csv — tất cả các ngày (do 1_crawl.py tạo, không bị sửa)
@@ -30,6 +30,7 @@ RAW_DIR = Path(__file__).parent / "data" / "raw"
 CLEAN_DIR = Path(__file__).parent / "data" / "clean"
 COT_THO = importlib.import_module("1_crawl").COLUMNS      # các cột file thô phải có (1 chỗ định nghĩa)
 SALARY_MIN_OK, SALARY_MAX_OK = 0.5, 100     # khoảng lương tháng hợp lý (triệu VND)
+GIO_MIN_OK, GIO_MAX_OK = 0.01, 1            # khoảng lương THEO GIỜ hợp lý (triệu VND: 10.000đ – 1 triệu/giờ)
 MA_NGOAI_TE = {"AUD", "CAD", "CHF", "CNY", "DKK", "EUR", "GBP", "HKD", "INR", "JPY", "KRW", "KWD", "MYR", "NOK",
                "RUB", "SAR", "SEK", "SGD", "THB", "USD"}                  # các loại tiền Vietcombank niêm yết
 
@@ -39,6 +40,70 @@ def bo_dau(text) -> str:
     s = unicodedata.normalize("NFD", str(text or "")).replace("đ", "d").replace("Đ", "D")
     s = "".join(c for c in s if unicodedata.category(c) != "Mn").lower()
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+# ============================================================ đọc file thô (chịu được đổi tên cột, thiếu cột phụ)
+COT_CHINH = ["title", "company", "salary_text", "location_text"]   # thiếu 1 trong 4 cột này thì dừng
+TEN_KHAC = {   # cột chuẩn -> các tên khác hay gặp (so sau khi bỏ dấu, viết thường, bỏ khoảng trắng, _ và -)
+    "source": "nguon, trang, website",
+    "job_id": "id, ma, ma tin, ma viec, ma cong viec",
+    "title": "tieu de, ten viec, ten cong viec, cong viec, vi tri, chuc danh, job title, job",
+    "company": "cong ty, ten cong ty, doanh nghiep, nha tuyen dung, employer",
+    "salary_text": "salary, luong, muc luong, thu nhap",
+    "location_text": "location, dia diem, noi lam viec, dia chi, tinh, tinh thanh, khu vuc",
+    "country": "quoc gia, nuoc",
+    "employment_type": "loai hinh, loai cong viec, type",
+    "hinh_thuc": "hinh thuc lam viec",
+    "industry": "nganh, nganh nghe, linh vuc",
+    "experience": "kinh nghiem",
+    "date_posted": "ngay dang, ngay dang tin",
+    "deadline": "han nop, han nop ho so, han chot, het han",
+    "query": "tu khoa",
+    "url": "link, duong dan, lien ket",
+    "crawled_at": "ngay lay, ngay thu thap, thoi gian lay",
+}
+_gon = lambda ten: bo_dau(ten).replace(" ", "")          # 'Mã tin' -> 'matin', 'job_id' -> 'jobid'
+TEN_CHUAN = {_gon(c): c for c in COT_THO} | {_gon(t): c for c, ds in TEN_KHAC.items() for t in ds.split(",")}
+
+
+def doc_file_tho(f: Path) -> tuple[pd.DataFrame, list[str]]:
+    """Đọc 1 file thô, đưa tên cột về tên chuẩn. Trả về (bảng, các dòng ghi chú).
+    - Cột bị đổi tên ('ID', 'Mã tin', 'Lương', 'Tên việc'...) -> nhận ra qua bảng TEN_KHAC.
+    - Thiếu cột phụ -> tạo cột rỗng, vẫn chạy (nguồn lấy từ tên file, mã tin tự tạo).
+    - Thiếu cột chính (COT_CHINH) -> ValueError, báo rõ file nào thiếu gì.
+    Ngày thu thập lấy từ TÊN FILE (careerviet_2026-12-14.csv): mở file bằng Excel rồi lưu lại, Excel có thể
+    đổi kiểu ngày trong ô, nhưng tên file thì không đổi."""
+    ghi_chu, doi = [], {}
+    try:
+        df = pd.read_csv(f, dtype=str, encoding="utf-8-sig", sep=None, engine="python").fillna("")
+    except UnicodeDecodeError:      # lưu bằng Excel kiểu "CSV" thường (không phải "CSV UTF-8")
+        df = pd.read_csv(f, dtype=str, encoding="cp1258", sep=None, engine="python").fillna("")
+        ghi_chu.append(f"{f.name}: CẢNH BÁO file không phải UTF-8 (Excel lưu kiểu 'CSV' thường), chữ có dấu có thể "
+                       "đã bị mất -> mở lại bằng Excel, chọn Lưu dưới dạng 'CSV UTF-8'")
+    for c in df.columns:
+        chuan = TEN_CHUAN.get(_gon(c))
+        if chuan and c != chuan and chuan not in df.columns and chuan not in doi.values():
+            doi[c] = chuan
+    if doi:
+        df = df.rename(columns=doi)
+        ghi_chu.append(f"{f.name}: nhận ra cột đổi tên " + ", ".join(f"'{a}' = {b}" for a, b in doi.items()))
+    la = [c for c in df.columns if c not in COT_THO]
+    thieu_chinh = [c for c in COT_CHINH if c not in df.columns]
+    if thieu_chinh:
+        raise ValueError(f"{f.name}: không tìm thấy cột {', '.join(thieu_chinh)}"
+                         + (f" (cột không nhận ra: {', '.join(la)})" if la else ""))
+    thieu = [c for c in COT_THO if c not in df.columns]
+    if thieu:
+        ghi_chu.append(f"{f.name}: thiếu cột phụ {', '.join(thieu)} -> để trống, vẫn chạy tiếp")
+    if la:
+        ghi_chu.append(f"{f.name}: bỏ qua cột không dùng {', '.join(la)}")
+    nguon, ngay = f.stem.rsplit("_", 1)
+    df = df.reindex(columns=COT_THO, fill_value="")
+    df["source"] = df["source"].where(df["source"].ne(""), nguon)
+    rong = df["job_id"].eq("")
+    df.loc[rong, "job_id"] = [f"{f.stem}_{i}" for i in df.index[rong]]   # mã tự tạo để không bị coi là trùng
+    df["crawl_date"] = ngay
+    return df, ghi_chu
 
 
 # ============================================================ lương
@@ -128,9 +193,10 @@ def to_province(location_text):
 
 def to_country(row) -> str:
     parts = {re.sub(r"^(tinh|thanh pho|tp)\s+", "", bo_dau(p)) for p in re.split(r"[,|;/]", str(row.location_text))}
-    if row.location is None and parts & NUOC_NGOAI:
+    # pd.isna thay cho "is None": pandas 3 lưu ô trống là NaN, "is None" luôn sai -> lọc nước ngoài không chạy
+    if pd.isna(row.location) and parts & NUOC_NGOAI:
         return "Nước ngoài"
-    if row.location is not None or bo_dau(row.country) in ("vn", "viet nam", "vietnam", ""):
+    if pd.notna(row.location) or bo_dau(row.country) in ("vn", "viet nam", "vietnam", ""):
         return "Việt Nam"
     return "Nước ngoài"
 
@@ -140,10 +206,21 @@ INTERN = re.compile(r"\b(thuc tap|tts|intern|internship)\b")
 PART = re.compile(r"\b(part time|parttime|ban thoi gian|lam them)\b")
 
 
+# Vị trí cấp cao / chuyên môn chính thức: tiêu đề có các từ này mà KHÔNG ghi thực tập thì không phải việc cho
+# sinh viên, dù nhà tuyển dụng chọn loại hình part-time (vd "Trưởng phòng đào tạo" 2.000 USD, "Bác sĩ ... part time")
+CAP_CAO = re.compile(r"\b(truong phong|truong nhom|truong bo phan|giam doc|ke toan truong|director|manager|supervisor|"
+                     r"senior|team lead|leader|head of|chief|management trainee|bac si|ky su)\b")
+KN_TOI_DA = 3      # yêu cầu từ 3 năm kinh nghiệm trở lên mà tiêu đề không ghi thực tập -> không phải việc cho sinh viên
+
+
 def to_contract_type(row) -> str:
     """Chỉ tính là thực tập / part-time khi GHI RÕ ở: loại hình nhà tuyển dụng chọn (JSON-LD),
-    ô 'Hình thức', hoặc tiêu đề tin. Ví dụ 'International Sales' (khớp từ khóa 'intern') -> 'khác'."""
+    ô 'Hình thức', hoặc tiêu đề tin. Ví dụ 'International Sales' (khớp từ khóa 'intern') -> 'khác'.
+    Loại thêm vị trí cấp cao (CAP_CAO) và tin đòi từ 3 năm kinh nghiệm, trừ khi tiêu đề ghi rõ thực tập."""
     et, text = str(row.employment_type).upper(), bo_dau(row.hinh_thuc) + " | " + bo_dau(row.title)
+    ten = re.sub(r"tro ly( tong)? giam doc", " ", bo_dau(row.title))        # "trợ lý giám đốc" không phải cấp cao
+    if not INTERN.search(ten) and (CAP_CAO.search(ten) or (to_years(row.experience) or 0) >= KN_TOI_DA):
+        return "khác"
     intern = "INTERN" in et or bool(INTERN.search(text))
     part = "PART_TIME" in et or bool(PART.search(text))
     return "internship/part-time" if intern and part else "internship" if intern else "part-time" if part else "khác"
@@ -215,17 +292,24 @@ def main() -> None:
     files = sorted(RAW_DIR.glob("*_????-??-??.csv"))
     if not files:
         sys.exit("Chưa có dữ liệu trong data/raw — hãy chạy 1_crawl.py trước.")
-    # Kiểm cấu trúc trước khi gộp: trang web đổi cấu trúc -> file thô thiếu cột -> dừng, báo rõ file nào cột nào
-    thieu = {f.name: sorted(set(COT_THO) - set(pd.read_csv(f, nrows=0, encoding="utf-8-sig").columns)) for f in files}
-    thieu = {ten: cot for ten, cot in thieu.items() if cot}
-    if thieu:
-        sys.exit("\nLỖI: file thô thiếu cột (trang web có thể đã đổi cấu trúc):\n"
-                 + "\n".join(f"  {ten}: thiếu {', '.join(cot)}" for ten, cot in thieu.items())
-                 + "\nDừng làm sạch để không ra dữ liệu rỗng/sai. Sửa 1_crawl.py hoặc file thô rồi chạy lại.")
-    df = pd.concat([pd.read_csv(f, dtype=str, encoding="utf-8-sig") for f in files], ignore_index=True).fillna("")
-    df["crawl_date"] = df["crawled_at"].str[:10]
+    # Kiểm cấu trúc khi đọc: cột đổi tên thì nhận ra, thiếu cột phụ vẫn chạy, thiếu cột chính thì dừng
+    bang, ghi_chu, loi = [], [], []
+    for f in files:
+        try:
+            d, g = doc_file_tho(f)
+            bang.append(d)
+            ghi_chu += g
+        except ValueError as e:
+            loi.append(str(e))
+    if loi:
+        sys.exit("\nLỖI: file thô thiếu cột chính (tên việc, công ty, lương, địa điểm):\n"
+                 + "\n".join(f"  {l}" for l in loi)
+                 + "\nDừng làm sạch để không ra dữ liệu sai. Đặt lại tên cột (vd 'title' hoặc 'Tên việc') rồi chạy lại.")
+    df = pd.concat(bang, ignore_index=True)
     step(f"[1] Gộp 2 nguồn: {len(df):,} tin thô từ {len(files)} file  {df['source'].value_counts().to_dict()}"
-         f"\n    Kiểm cấu trúc: cả {len(files)} file đủ {len(COT_THO)} cột")
+         f"\n    Kiểm cấu trúc: cả {len(files)} file có đủ {len(COT_CHINH)} cột chính ({', '.join(COT_CHINH)})")
+    for g in ghi_chu:
+        step(f"    {g}")
     step(f"    Số tin theo ngày thu thập: {df['crawl_date'].value_counts().sort_index().to_dict()}")
 
     # 2. Khử trùng lặp
@@ -267,8 +351,10 @@ def main() -> None:
     df["salary_mid"] = df[["salary_min", "salary_max"]].mean(axis=1).round(3)
     no_salary = df["salary_min"].fillna(0).eq(0) & df["salary_max"].fillna(0).eq(0)
     df["salary_label"] = no_salary.map({True: "Thỏa thuận", False: "Có lương"})
-    # Lương tháng ngoài khoảng 0,5–100 triệu là bất thường (vd gia sư tính theo buổi, nhập sai) -> gắn cờ, KHÔNG xóa
-    df["salary_outlier"] = (df["salary_unit"] == "tháng") & ~df["salary_mid"].between(SALARY_MIN_OK, SALARY_MAX_OK)
+    # Lương tháng ngoài 0,5–100 triệu, lương giờ ngoài 10.000đ–1 triệu là bất thường (nhập sai đơn vị, vd
+    # "27000 USD/giờ") -> gắn cờ, KHÔNG xóa
+    df["salary_outlier"] = (((df["salary_unit"] == "tháng") & ~df["salary_mid"].between(SALARY_MIN_OK, SALARY_MAX_OK))
+                            | ((df["salary_unit"] == "giờ") & ~df["salary_mid"].between(GIO_MIN_OK, GIO_MAX_OK)))
     step(f"[3] Chuẩn hóa lương: {(~no_salary).sum():,} tin có lương số ({(~no_salary).mean():.1%}), "
          f"{no_salary.sum():,} tin 'Thỏa thuận' ({no_salary.mean():.1%}) -> gắn nhãn, KHÔNG xóa; "
          f"{df['salary_outlier'].sum():,} tin lương bất thường -> gắn cờ salary_outlier")
@@ -290,7 +376,7 @@ def main() -> None:
     df["contract_type"] = df.apply(to_contract_type, axis=1)
     df = df[df["contract_type"] != "khác"].copy()
     step(f"[6] Lọc contract_type ghi RÕ internship/part-time: {n:,} -> {len(df):,} tin "
-         f"(loại {n - len(df):,} tin chỉ suy từ từ khóa tìm kiếm)  {df['contract_type'].value_counts().to_dict()}")
+         f"(loại {n - len(df):,} tin chỉ suy từ từ khóa tìm kiếm, vị trí cấp cao hoặc đòi từ {KN_TOI_DA} năm kinh nghiệm)  {df['contract_type'].value_counts().to_dict()}")
 
     # 7. Ngành + kinh nghiệm + encoding
     df["category"] = df.apply(to_category, axis=1)

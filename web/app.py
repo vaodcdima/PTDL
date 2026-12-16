@@ -60,9 +60,16 @@ def tai(path: str, sua_luc: float) -> pd.DataFrame:
 
 @st.cache_data
 def bang_tin_tho(sua_luc: tuple) -> pd.DataFrame:       # sua_luc: thêm / ghi lại file thô thì tính lại
-    raw = pd.concat([pd.read_csv(f, usecols=["source", "crawled_at"], encoding="utf-8-sig")
-                     for f in sorted(lam_sach.RAW_DIR.glob("*_????-??-??.csv"))], ignore_index=True)
-    bang = pd.crosstab(raw["crawled_at"].str[:10],                  # năm-tháng-ngày: xếp đúng thứ tự ngày
+    phan = []
+    for f in sorted(lam_sach.RAW_DIR.glob("*_????-??-??.csv")):
+        try:                                                        # đọc được cả file đã đổi tên cột
+            phan.append(lam_sach.doc_file_tho(f)[0][["source", "crawl_date"]])
+        except ValueError:                                          # thiếu cột chính: không đếm file này
+            pass
+    if not phan:
+        return pd.DataFrame()
+    raw = pd.concat(phan, ignore_index=True)
+    bang = pd.crosstab(raw["crawl_date"],                           # năm-tháng-ngày: xếp đúng thứ tự ngày
                        raw["source"].map({"careerviet": "CareerViet", "joboko": "JobOKO"}),
                        margins=True, margins_name="Tổng")
     bang.index = pd.Index([i if i == "Tổng" else ngay_vn(i) for i in bang.index], name="Ngày lấy tin")
@@ -234,8 +241,12 @@ if not files:
     st.stop()
 
 file = files[-1]
-df_all = tai(str(file), file.stat().st_mtime)
-(hq, model), bang_phan_loai, bang_kiem_dinh = mo_hinh(str(file), file.stat().st_mtime)
+try:
+    df_all = tai(str(file), file.stat().st_mtime)
+    (hq, model), bang_phan_loai, bang_kiem_dinh = mo_hinh(str(file), file.stat().st_mtime)
+except pt.LoiDuLieu as e:                  # file sạch bị sửa tên cột bằng tay: báo cách sửa, không hiện lỗi code
+    st.error(str(e))
+    st.stop()
 so_tin_ngay = df_all["crawl_date"].value_counts().sort_index(ascending=False)
 
 with st.container(border=True):

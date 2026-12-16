@@ -56,10 +56,28 @@ NUM_FEATURES = ["experience_years"]
 # =====================================================================================================
 # CHƯƠNG 2 — THAO TÁC DỮ LIỆU
 # =====================================================================================================
+# Cột file sạch mà phân tích và web cần (file sạch do 2_lam_sach.py tạo; sửa tay đổi tên cột thì báo lỗi rõ ràng)
+COT_CAN = ["source", "job_id", "title", "company", "category", "contract_type", "location", "salary_mid",
+           "salary_unit", "salary_label", "salary_outlier", "salary_text", "experience_years", "date_posted",
+           "deadline", "url", "crawl_date"]
+
+
+class LoiDuLieu(ValueError):
+    """Lỗi dữ liệu đầu vào, kèm lời nhắc cách sửa bằng tiếng Việt."""
+
+
 def tai_du_lieu(path: Path | None = None) -> pd.DataFrame:
     """2.1 Data import: đọc file sạch mới nhất thành DataFrame, thêm vài cột dẫn xuất."""
-    path = path or max(CLEAN_DIR.glob("jobs_clean_*.csv"))
+    path = path or max(CLEAN_DIR.glob("jobs_clean_*.csv"), default=None)
+    if path is None:
+        raise LoiDuLieu("Chưa có file sạch trong data/clean. Chạy python 2_lam_sach.py (hoặc python chay.py) trước.")
     df = pd.read_csv(path)
+    thieu = [c for c in COT_CAN if c not in df.columns]
+    if thieu:
+        raise LoiDuLieu(f"File sạch {path.name} thiếu cột {', '.join(thieu)} (có thể đã bị sửa tên bằng tay).\n"
+                        "File sạch được tạo lại từ dữ liệu thô: chạy python 2_lam_sach.py rồi mở lại. "
+                        "Muốn sửa dữ liệu thì sửa file thô trong data/raw (tên cột tiếng Việt như 'Tên việc', "
+                        "'Lương' vẫn được nhận ra).")
     df.attrs["file"] = path.name
     # Gom tỉnh thành 4 khu vực để kiểm định chi-square có đủ số quan sát mỗi ô
     df["khu_vuc"] = np.select(
@@ -68,6 +86,8 @@ def tai_du_lieu(path: Path | None = None) -> pd.DataFrame:
     df["loai_hinh"] = df["contract_type"].map(LOAI_HINH)
     df["co_luong"] = (df["salary_label"] == "Có lương").astype(int)
     df["date_posted"] = pd.to_datetime(df["date_posted"], errors="coerce")
+    # Còn hạn tính lại theo HÔM NAY (file sạch tính lúc làm sạch, mở lại sau vài tuần sẽ sai)
+    df["con_han"] = pd.to_datetime(df["deadline"], errors="coerce") >= pd.Timestamp.today().normalize()
     return df
 
 
@@ -379,7 +399,10 @@ def ve_bieu_do_ml(ma_tran: dict, diem_cum: pd.DataFrame, out: Path) -> list[Path
 
 # =====================================================================================================
 def main() -> None:
-    df = tai_du_lieu()
+    try:
+        df = tai_du_lieu()
+    except LoiDuLieu as e:
+        sys.exit(f"\nLỖI: {e}")
     day = f"{datetime.now():%Y-%m-%d}"
     out = OUT_ROOT / day
     out.mkdir(parents=True, exist_ok=True)

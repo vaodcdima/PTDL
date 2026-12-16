@@ -17,6 +17,7 @@ nghỉ ~1,5 giây giữa 2 lượt truy cập, không vượt rào chống bot.
 """
 import csv
 import hashlib
+import importlib
 import json
 import math
 import random
@@ -79,10 +80,17 @@ def to_date(text) -> str:
 def robots_rules(host: str) -> list:
     """Đọc robots.txt (nhóm User-agent: *), hỗ trợ ký tự * và $."""
     if host not in _robots:
+        # Không đọc được robots.txt (mất mạng, lỗi máy chủ) -> coi như CẤM hết, không tải trang nào của host đó.
+        # Chỉ khi trang trả 404 (không có robots.txt) mới hiểu là không có luật nào.
         try:
-            text = session.get(host + "/robots.txt", timeout=30).text
+            r = session.get(host + "/robots.txt", timeout=30)
+            text = "" if r.status_code == 404 else (r.text if r.status_code == 200 else None)
         except requests.RequestException:
-            text = ""
+            text = None
+        if text is None:
+            print(f"  KHÔNG đọc được {host}/robots.txt -> không tải trang nào của {host} lần này")
+            _robots[host] = [(10 ** 6, False, re.compile(""))]   # luật 'Disallow: /' dài nhất, chặn mọi đường dẫn
+            return _robots[host]
         rules, active, prev_ua = [], False, False
         for line in text.splitlines():
             line = line.split("#")[0].strip()
@@ -336,9 +344,12 @@ def crawl_source(source: str, listing, max_details: int, ngay: str) -> None:
     # Mỗi ngày 1 file riêng: data/raw/<nguồn>_<YYYY-MM-DD>.csv (chỉ chứa tin MỚI lấy trong ngày)
     path = RAW_DIR / f"{source}_{ngay}.csv"
     seen = set()
-    for old in RAW_DIR.glob(f"{source}_*.csv"):     # tin đã có ở MỌI ngày trước -> bỏ qua
-        with open(old, encoding="utf-8-sig") as f:
-            seen |= {r["job_id"] for r in csv.DictReader(f)}
+    doc_file_tho = importlib.import_module("2_lam_sach").doc_file_tho   # đọc được cả file đã đổi tên cột
+    for old in RAW_DIR.glob(f"{source}_????-??-??.csv"):     # tin đã có ở MỌI ngày trước -> bỏ qua
+        try:
+            seen |= set(doc_file_tho(old)[0]["job_id"])
+        except ValueError as e:                                # file thiếu cột chính: bỏ qua, báo ra
+            print(f"  Bỏ qua khi so tin cũ: {e}")
 
     jobs = {}
     for r in listing:
