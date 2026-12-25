@@ -1,9 +1,29 @@
 # PTDL Nhóm 3 — Tin tuyển dụng thực tập & part-time tại Việt Nam
 
+## Môi trường
+Python 3.14 (Windows 11). Thư viện và đúng phiên bản nhóm đã chạy: `requirements.txt`
+(requests 2.34.2, beautifulsoup4 4.15.0, pandas 3.0.6, numpy 2.5.3, openpyxl 3.1.5, matplotlib 3.11.2,
+seaborn 0.13.2, scipy 1.18.1, scikit-learn 1.9.1, streamlit 1.66.1, altair 6.3.0).
+
 ## Cài 1 lần
 ```
 pip install -r requirements.txt
 ```
+
+## Chạy lại để đối chiếu kết quả (thứ tự)
+```
+python chay.py --chi-lam-sach     # làm sạch + phân tích trên dữ liệu đã nộp, không tải tin mới
+python 5_kiem_thu.py              # 30 ca kiểm thử
+python 3_kiem_chung.py            # (cần mạng) mở lại 15 tin ngẫu nhiên, so với trang gốc
+python web/app.py                 # trang web
+```
+- Seed ngẫu nhiên: `SEED = 42` (trong `4_phan_tich.py`) cho chia dữ liệu, đánh giá chéo, cây quyết định, K-Means, PCA
+  → chạy lại ra đúng số cũ. `3_kiem_chung.py` chọn tin ngẫu nhiên không cố định (mỗi lần kiểm tin khác).
+- Tham số chính: chia 80% huấn luyện / 20% kiểm tra; đánh giá chéo 5 lần trên phần huấn luyện; mức ý nghĩa α = 0,05;
+  K-Means thử k = 2…6.
+- Dữ liệu nộp kèm: tin công khai thu thập từ careerviet.vn và vn.joboko.com, 9 lần từ 13/10/2026 đến 16/12/2026
+  (`data/raw`); tỷ giá chuyển khoản Vietcombank theo ngày (`data/ty_gia.csv`). Không có thông tin cá nhân.
+- Kết quả để đối chiếu: `data/phan_tich/<ngày>/ket_qua_phan_tich.xlsx` (bảng kết quả), `data/kiem_thu/` (đầu ra kiểm thử).
 
 ## Chạy
 ```
@@ -39,7 +59,7 @@ Tab **Phân tích thống kê** đang ẩn; đặt `HIEN_PHAN_TICH = True` trong
 Giao diện web (màu, khung) nằm riêng trong `web/style.css`.
 
 Chạy riêng từng bước: `python 1_crawl.py` · `python 2_lam_sach.py` · `python 3_kiem_chung.py` (kiểm chứng 15 tin)
-· `python 4_phan_tich.py`.
+· `python 4_phan_tich.py` · `python 5_kiem_thu.py`.
 
 ## Các file
 | File | Việc |
@@ -48,6 +68,7 @@ Chạy riêng từng bước: `python 1_crawl.py` · `python 2_lam_sach.py` · `
 | `2_lam_sach.py` | 7 bước làm sạch (bên dưới) |
 | `3_kiem_chung.py` | Kiểm chứng 15 tin ngẫu nhiên với link gốc |
 | `4_phan_tich.py` | Phân tích theo đề cương: Chương 2 (dữ liệu thiếu, mã hóa, chia train/test), Chương 3 (8 loại biểu đồ), Chương 4 (thống kê mô tả, kiểm định), Chương 5 (Regression, Logistic, Decision Tree, k-NN, K-Means, PCA) |
+| `5_kiem_thu.py` | 30 ca kiểm thử (xử lý dữ liệu, tính đúng, đầu ra mô hình, đầu vào không hợp lệ) + nhật ký 10 lỗi đã sửa → `data/kiem_thu/` |
 | `web/app.py` | Trang web (Streamlit): bộ lọc theo ngày/loại hình/ngành/tỉnh, nhận định, lương, tra cứu, nút cập nhật dữ liệu |
 | `web/style.css` | Giao diện web (màu, khung) |
 | `ty_gia.py` | Tỷ giá Vietcombank theo ngày, dùng chung cho bước 1 và 2 |
@@ -58,8 +79,12 @@ Chạy riêng từng bước: `python 1_crawl.py` · `python 2_lam_sach.py` · `
 | `data/clean/jobs_clean_<ngày>.csv` | Dữ liệu sạch (gộp mọi ngày) để phân tích; lương tính bằng **triệu VND** |
 | `data/clean/jobs_clean_<ngày>.xlsx` | Bản Excel để xem + sheet báo cáo 7 bước |
 | `data/phan_tich/<ngày>/` | 10 biểu đồ PNG + `ket_qua_phan_tich.xlsx` (bảng kết quả Chương 2, 4, 5) |
+| `data/kiem_thu/` | `ket_qua_kiem_thu.xlsx` (ca kiểm thử: mong đợi, thực tế, đạt/không đạt; nhật ký lỗi; thống kê), `bieu_do_kiem_thu.png`, dữ liệu kiểm thử trong `du_lieu/` |
+| `Slide_Nhom3_CuoiKy.pptx` / `.pdf` | Slide cuối kỳ (15 trang) |
+| `BaoCao_Nhom3_CuoiKy.docx` / `.pdf` | Báo cáo kỹ thuật cuối kỳ |
+| `Kich_ban_video_va_huong_dan_nop.docx` | Phân công, kịch bản video tối đa 5 phút, hướng dẫn nộp bài |
 
-Tổng hợp chi tiết toàn bộ dự án: [TONG_HOP_DU_AN.md](TONG_HOP_DU_AN.md)
+Chi tiết toàn bộ dự án: xem báo cáo `BaoCao_Nhom3_CuoiKy.docx`.
 
 ## 7 bước làm sạch (`2_lam_sach.py`)
 1. Gộp dữ liệu 2 nguồn
@@ -120,7 +145,8 @@ thấy) vào `data/snapshot/<nguồn>_<ngày>.csv`, rồi so với ảnh chụp 
 |---|---|
 | 2. Thao tác dữ liệu | Đọc CSV → DataFrame; Series → NumPy array; lọc tin lương tháng; bảng dữ liệu thiếu + cách xử lý; one-hot; chia 80/20 |
 | 3. Trực quan hóa | Bar, grouped bar, stacked bar, pie, histogram + box, scatter, line, area |
-| 4. Thống kê | Thống kê mô tả (trung bình, trung vị, Q1, Q3, độ lệch); Welch t-test, Mann-Whitney U, ANOVA, Kruskal-Wallis, chi-square (α = 0,05) |
-| 5. Machine learning | Linear Regression (dự đoán lương: MAE, RMSE, R²); Logistic Regression, Decision Tree, k-NN (phân loại có lương / thỏa thuận: Accuracy, Precision, Recall, F1); K-Means (chọn k bằng silhouette) + PCA |
+| 4. Thống kê | Thống kê mô tả (trung bình, trung vị, Q1, Q3, độ lệch); Welch t-test, Mann-Whitney U, ANOVA, Kruskal-Wallis, chi-square (α = 0,05); cột "ý nghĩa thực tiễn" (chênh trung vị, Cramér's V) |
+| 5. Machine learning | Linear Regression (dự đoán lương: MAE, RMSE, R²; đánh giá chéo 5 lần; sai số theo loại hình, ngành); Logistic Regression, Decision Tree, k-NN (phân loại có lương / thỏa thuận; tham số chọn bằng GridSearchCV 5 lần trên tập huấn luyện, thước đo F1 trung bình 2 lớp; Accuracy, Precision, Recall, F1); K-Means (so k = 2…6 bằng silhouette và Davies-Bouldin) + PCA |
 
-Mỗi mô hình đều so với **mốc "đoán bừa"** (luôn đoán trung vị / lớp đa số) để biết mô hình có thực sự tốt hơn không.
+Tiền xử lý (one-hot, điền thiếu, chuẩn hóa) nằm trong `Pipeline` nên chỉ học từ tập huấn luyện; tập kiểm tra chỉ
+dùng một lần ở cuối. Mỗi mô hình đều so với **mốc "đoán bừa"** (luôn đoán trung vị / lớp đa số) để biết mô hình có thực sự tốt hơn không.

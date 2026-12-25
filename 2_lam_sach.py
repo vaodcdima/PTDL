@@ -105,6 +105,10 @@ def doc_file_tho(f: Path) -> tuple[pd.DataFrame, list[str]]:
         df = pd.read_csv(f, dtype=str, encoding="cp1258", sep=None, engine="python").fillna("")
         ghi_chu.append(f"{f.name}: CẢNH BÁO file không phải UTF-8 (Excel lưu kiểu 'CSV' thường), chữ có dấu có thể "
                        "đã bị mất -> mở lại bằng Excel, chọn Lưu dưới dạng 'CSV UTF-8'")
+    # Excel kiểu cũ (cp1258) lưu dấu thanh thành ký tự riêng ('ư' + dấu nặng thay cho 'ự'): trông giống nhau nhưng
+    # so sánh / đếm công ty sẽ coi là 2 chữ khác nhau -> đưa mọi ô và tên cột về dạng dựng sẵn (NFC)
+    df = df.map(lambda x: unicodedata.normalize("NFC", x))
+    df.columns = [unicodedata.normalize("NFC", c) for c in df.columns]
     # Excel đặt dấu phân cách ';' (máy cài tiếng Việt) mở file CSV dấu ',' -> cả dòng nằm trong 1 ô; lưu lại thành
     # "careerviet,35C8...,""Hà Nam, Hưng Yên"",..." -> tách lại dòng đó theo dấu phẩy
     gop = df.iloc[:, 1:].eq("").all(axis=1) & df.iloc[:, 0].str.count(",").ge(len(df.columns) // 2)

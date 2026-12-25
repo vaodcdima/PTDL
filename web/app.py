@@ -438,7 +438,8 @@ def tab_phan_tich() -> None:
     with st.expander("Kiểm định giả thuyết (α = 0,05)", expanded=True):
         st.dataframe(bang_kiem_dinh.rename(columns={
             "kiem_dinh": "Kiểm định", "cau_hoi": "Câu hỏi", "H0": "Giả thuyết H0", "thong_ke": "Thống kê",
-            "p_value": "p-value", "ket_luan": "Kết luận"}), hide_index=True, width="stretch")
+            "p_value": "p-value", "ket_luan": "Kết luận", "y_nghia_thuc_tien": "Ý nghĩa thực tiễn"}),
+            hide_index=True, width="stretch")
         st.caption("Lương lệch phải, không phân phối chuẩn → ưu tiên Mann-Whitney và Kruskal-Wallis. Dòng 'BỎ ngành "
                    "Giáo dục' kiểm tra lại kết luận khi loại ảnh hưởng của ngành.")
     with st.expander("Thống kê mô tả lương tháng"):
